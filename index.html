@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>學分計算程式</title>
+<meta name="claude:search" content="學分計算程式：選擇課程類別、輸入課程名稱與學分數，即時累計已修學分，並依類別統計與顯示離畢業門檻還差多少。畢業學分門檻與課程類別都可自行修改。介面為淺色紙張風格的成績單樣式，也適用深色模式。每門課可標記修課狀態（已通過、修課中、預計加選）與學年學期，並依學期整理修課紀錄與週課表。類似學分試算表、畢業學分檢查工具。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+/* ===== 色彩變數（淺色／深色） ===== */
+:root{
+  --bg:#eef1f6; --surface:#ffffff; --ink:#1b2437; --muted:#5d6881;
+  --line:#d5dbe7; --accent:#2f4b8f; --accent-ink:#ffffff;
+  --danger:#b3261e; --ok:#1d7a4d; --track:#e3e8f2;
+  --c1:#2f4b8f; --c2:#c2862b; --c3:#2a8a7a; --c4:#8a4b8f; --c5:#7a7f8c;
+  color-scheme: light;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#10141d; --surface:#1a2030; --ink:#e8ecf5; --muted:#9aa5bd;
+    --line:#2d364c; --accent:#8fa8e8; --accent-ink:#10141d;
+    --danger:#ff8a80; --ok:#6fd6a0; --track:#262e42;
+    --c1:#8fa8e8; --c2:#e6b25c; --c3:#5fc9b6; --c4:#c78ccf; --c5:#9aa0ae;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#10141d; --surface:#1a2030; --ink:#e8ecf5; --muted:#9aa5bd;
+  --line:#2d364c; --accent:#8fa8e8; --accent-ink:#10141d;
+  --danger:#ff8a80; --ok:#6fd6a0; --track:#262e42;
+  --c1:#8fa8e8; --c2:#e6b25c; --c3:#5fc9b6; --c4:#c78ccf; --c5:#9aa0ae;
+  color-scheme: dark;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Noto Sans TC",system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;
+  line-height:1.6}
+main{max-width:880px;margin:0 auto;padding:20px 16px 48px}
+
+/* ===== 標題區 ===== */
+header{padding:20px 0 8px}
+h1{margin:0;font-size:1.9rem;letter-spacing:.02em}
+header p{margin:4px 0 0;color:var(--muted)}
+details.help{margin:14px 0 0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+details.help summary{cursor:pointer;font-weight:500}
+details.help ol{margin:8px 0 2px;padding-left:1.3rem;color:var(--muted)}
+
+/* ===== 版面 ===== */
+.grid{display:grid;gap:16px;margin-top:16px;grid-template-columns:1fr}
+@media(min-width:820px){.grid{grid-template-columns:340px 1fr;align-items:start}}
+section{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px}
+h2{margin:0 0 12px;font-size:1.1rem}
+
+/* ===== 輸入表單 ===== */
+label{display:block;font-size:.9rem;font-weight:500;margin:12px 0 4px}
+input,select{width:100%;padding:10px 12px;font:inherit;color:var(--ink);background:var(--bg);
+  border:1px solid var(--line);border-radius:8px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:8px;margin-top:16px}
+button{font:inherit;cursor:pointer;border-radius:8px;padding:10px 14px;border:1px solid var(--line);
+  background:transparent;color:var(--ink)}
+button.primary{flex:1;background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+#msg{min-height:1.5em;margin:10px 0 0;font-size:.9rem}
+#msg.err{color:var(--danger)} #msg.ok{color:var(--ok)}
+
+/* ===== 結果顯示區 ===== */
+.total{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.total strong{font-size:3rem;line-height:1;color:var(--accent)}
+.total span{color:var(--muted)}
+.target{display:flex;align-items:center;gap:8px;margin:10px 0 4px;font-size:.9rem;color:var(--muted)}
+.target input{width:84px;padding:6px 8px}
+.bar{display:flex;height:10px;background:var(--track);border-radius:99px;overflow:hidden;margin-top:4px}
+.bar>i{display:block;flex:none;height:100%;background:var(--c,var(--accent));width:0;transition:width .3s}   /* 已通過：完全填充 */
+.bar>i.ing{background:repeating-linear-gradient(45deg,var(--c,var(--accent)) 0 3px,transparent 3px 6px)}   /* 修課中：斜線 */
+.bar>i.plan{background:transparent;box-shadow:inset 0 0 0 1.5px var(--c,var(--accent))}   /* 預計加選：空心框 */
+#remain{margin:6px 0 0;font-size:.9rem}
+.cats{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px}
+.cats li{font-size:.9rem}
+.cats .bar{margin:0}
+
+
+/* ===== 課程清單 ===== */
+table{width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:500}
+td.num,th.num{text-align:right}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;border:1px solid currentColor;font-size:.8rem}
+.del{padding:3px 9px;font-size:.85rem;color:var(--danger)}
+.empty{color:var(--muted);padding:14px 0;margin:0}
+.scroll{overflow-x:auto}
+
+/* ===== 類別編輯 ===== */
+details.catbox{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
+details.catbox summary{cursor:pointer;font-weight:500}
+.catrow{display:flex;align-items:center;gap:8px;margin-top:8px}
+.catrow input{flex:1;padding:6px 8px}
+.catrow .n{color:var(--muted);font-size:.85rem;white-space:nowrap}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+
+/* ===== 修課狀態與學期紀錄 ===== */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.statusline{margin:8px 0 0;font-size:.9rem;color:var(--muted)}
+select.st{width:auto;padding:4px 6px;font-size:.85rem}
+.term{border-top:1px solid var(--line);padding:12px 0}
+.term:first-child{border-top:0;padding-top:0}
+.term h3{margin:0;font-size:1rem}
+.term .sub{margin:2px 0 6px;font-size:.85rem;color:var(--muted)}
+.term ul{list-style:none;margin:0;padding:0}
+.term li{display:flex;gap:8px;align-items:center;padding:4px 0;font-size:.92rem}
+.term li{flex-wrap:wrap}
+.term li .nm{flex:1;min-width:120px}
+.term li.ed{display:block;padding:6px 0 10px}
+details.term>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline}
+details.term>summary::-webkit-details-marker{display:none}
+details.term>summary::before{content:"▸";display:inline-block;color:var(--muted);transition:transform .15s}
+details.term[open]>summary::before{transform:rotate(90deg)}
+details.term>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.term .tl{font-weight:700}
+details.term ul{margin-top:8px}
+.tools{display:flex;gap:8px;margin:-4px 0 10px}
+.tools button{padding:4px 10px;font-size:.85rem}
+
+/* ===== 課堂時間與週課表 ===== */
+.slotrow{display:grid;grid-template-columns:auto 1fr 1fr;gap:8px}
+.slotrow button{grid-column:1/-1}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:2px 4px 2px 10px;border:1px solid var(--line);border-radius:99px;font-size:.85rem}
+.chip button{border:0;padding:0 6px;font-size:.8rem;color:var(--muted)}
+.tm{display:block;color:var(--muted);font-size:.8rem}
+.tt{overflow-x:auto;margin-top:14px}
+.tth{margin:0 0 6px;font-size:.9rem}
+.tthead,.ttbody{display:grid;grid-template-columns:44px repeat(var(--n),minmax(64px,1fr));min-width:420px}
+.tthead b{font-size:.85rem;text-align:center;padding:4px 0;border-left:1px solid var(--line)}
+.thour{position:relative}
+.thour span{position:absolute;right:6px;font-size:.7rem;line-height:1;color:var(--muted)}
+.tcol{position:relative;border-left:1px solid var(--line);background-image:linear-gradient(var(--line) 1px,transparent 1px)}
+.blk{position:absolute;box-sizing:border-box;overflow:hidden;padding:2px 4px;font-size:.72rem;line-height:1.25;border-left:3px solid var(--c);border-radius:4px;background:var(--track);background:color-mix(in srgb,var(--c) 18%,var(--surface))}
+.blk.clash{outline:2px solid var(--danger);outline-offset:-2px}
+.blk b{display:block}
+.blk span{color:var(--muted)}
+.ttnote{margin:8px 0 0;font-size:.85rem;color:var(--muted)}
+.ttnote.warn{color:var(--danger)}
+
+/* ===== 類別門檻與進度條圖例 ===== */
+.legend{--c:var(--ink);margin:4px 0 0;font-size:.8rem;color:var(--muted)}
+.sw{display:inline-block;width:14px;height:8px;margin:0 4px 0 8px;background:var(--c);border-radius:2px}
+.sw.plan{background:transparent;border:1px solid var(--c)}
+.sh{margin:16px 0 6px;font-size:.95rem}
+.grow{margin-top:10px}
+.gh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.gin{width:84px;padding:4px 8px}
+.gtxt{margin:4px 0 0;font-size:.85rem;color:var(--muted)}
+.gl{font-size:.85rem;color:var(--muted)}
+.crow .gh b{color:var(--c)}
+
+
+
+.sw.ing{background:repeating-linear-gradient(45deg,var(--c) 0 2px,transparent 2px 4px);border:1px solid var(--c)}
+</style>
+</head>
+<body>
+<main>
+  <!-- 標題區 -->
+  <header>
+    <h1>學分計算程式</h1>
+    <p>記錄你修過的課，即時算出已修學分。</p>
+    <details class="help">
+      <summary>使用說明</summary>
+      <ol>
+        <li>選擇課程類別，輸入課程名稱與學分數。</li>
+        <li>選擇修課狀態、學年度（民國年）與學期。只有「已通過」的課程會計入已修學分。</li>
+        <li>課堂時間為選填：選星期和時間後按「加入時段」，一門課可加多個時段。學期修課紀錄會自動畫出週課表（不分修課狀態）。</li>
+        <li>按「加入課程」，右側會立刻更新已修學分與學期修課紀錄。</li>
+        <li>在「學期修課紀錄」展開各學期，可直接修改修課狀態（例如「修課中」改為「已通過」）或刪除課程。</li>
+        <li>在「畢業學分門檻」欄位輸入你的系所要求學分，查看還差多少。</li>
+        <li>可在「各類別已通過學分」右側填入類別門檻（清空即取消）；進度條上以實心、斜線、空心框分別代表「已通過」、「修課中」、「預計加選」。</li>
+        <li>展開「編輯課程類別」，可新增、改名或刪除類別。</li>
+        <li>加錯了？按課程旁的「刪除」。資料會保存在這台裝置的瀏覽器。</li>
+      </ol>
+    </details>
+  </header>
+
+  <div class="grid">
+    <!-- 輸入表單（用 div 而非 form，避免頁面重新整理） -->
+    <section aria-labelledby="h-in">
+      <h2 id="h-in">新增課程</h2>
+      <label for="cat">課程類別</label>
+      <select id="cat">
+        
+        
+      </select>
+      <label for="name">課程名稱</label>
+      <input id="name" type="text" maxlength="40" placeholder="例如：微積分" autocomplete="off">
+      <label for="cr">學分數（0 – 10，以 0.5 為單位）</label>
+      <input id="cr" type="number" inputmode="decimal" step="0.5" min="0" max="10" placeholder="例如：3">
+      <label for="status">修課狀態</label>
+      <select id="status"><option>已通過</option><option>修課中</option><option>預計加選</option></select>
+      <div class="two">
+        <div>
+          <label for="year">學年度（民國年）</label>
+          <input id="year" type="number" inputmode="numeric" min="1" max="200" step="1" value="115">
+        </div>
+        <div>
+          <label for="term">學期</label>
+          <select id="term"><option>上學期</option><option>下學期</option><option>暑期</option></select>
+        </div>
+      </div>
+      <label>課堂時間（選填，可加多個時段）</label>
+      <div class="slotrow">
+        <select id="wd" aria-label="星期"><option value="0">週一</option><option value="1">週二</option><option value="2">週三</option><option value="3">週四</option><option value="4">週五</option><option value="5">週六</option><option value="6">週日</option></select>
+        <input id="ts" type="time" aria-label="開始時間">
+        <input id="te" type="time" aria-label="結束時間">
+        <button id="addslot" type="button">加入時段</button>
+      </div>
+      <div id="pending" class="chips"></div>
+      <div class="row">
+        <button class="primary" id="add" type="button">加入課程</button>
+        <button id="clear" type="button">全部清除</button>
+      </div>
+      <p id="msg" role="status" aria-live="polite"></p>
+      <details class="catbox">
+        <summary>編輯課程類別</summary>
+        <div id="catlist"></div>
+        <div class="row">
+          <input id="newcat" type="text" maxlength="10" placeholder="新類別名稱，例如：實習" autocomplete="off" aria-label="新類別名稱">
+          <button id="addcat" type="button">新增類別</button>
+        </div>
+      </details>
+    </section>
+
+    <div style="display:grid;gap:16px">
+      <!-- 結果顯示區 -->
+      <section aria-labelledby="h-out">
+        <h2 id="h-out">已修學分</h2>
+        <div class="total"><strong id="total">0</strong><span>學分（已通過，共 <b id="count">0</b> 門課）</span></div>
+        <p id="statusLine" class="statusline"></p>
+        <div class="target">
+          <label for="goal" style="margin:0">畢業學分門檻（可修改）</label>
+          <input id="goal" type="number" inputmode="decimal" min="0.5" max="400" step="0.5" value="128">
+        </div>
+        <div class="bar" aria-hidden="true"><i id="fill"></i><i id="planfill" class="plan"></i></div>
+        <p id="remain"></p>
+        <p class="legend"><i class="sw"></i>已通過（實心）<i class="sw plan"></i>預計加選（空心框）</p>
+        <h3 class="sh">各類別已通過學分</h3>
+        <p class="legend" style="margin:0 0 4px"><i class="sw" style="margin-left:0"></i>已通過（實心）<i class="sw ing"></i>修課中（斜線）<i class="sw plan"></i>預計加選（空心框）；顏色依類別</p>
+        <p class="ttnote" style="margin:0 0 4px">在各類別右側填入門檻學分，即可看到該類別的進度；清空欄位就取消門檻。</p>
+        <p id="goalwarn" class="ttnote warn" style="margin:0"></p>
+        <ul class="cats" id="cats"></ul>
+      </section>
+
+      <section aria-labelledby="h-term">
+        <h2 id="h-term">學期修課紀錄</h2>
+        <div class="tools"><button id="expAll" type="button">全部展開</button><button id="colAll" type="button">全部收合</button></div>
+        <div id="termbox"></div>
+      </section>
+
+      
+    </div>
+  </div>
+</main>
+
+<script>
+/* ===== 資料與設定 ===== */
+let CATS = ["必修","選修","通識","專業選修","其他"];   // 可由使用者新增、改名、刪除
+const COLORS = ["var(--c1)","var(--c2)","var(--c3)","var(--c4)","var(--c5)"];
+const STATUS = ["已通過","修課中","預計加選"];   // 只有「已通過」會計入已修學分
+const TERMS = ["上學期","下學期","暑期"];
+let catGoals = {};   // 類別畢業門檻：{類別名稱: 學分}
+let courses = [];   // 每筆：{id, cat, name, credits}
+let goal = 128;
+const $ = id => document.getElementById(id);
+
+/* 讀取／儲存（瀏覽器儲存可能失敗，所以用 try/catch） */
+function load(){
+  try{
+    const d = JSON.parse(localStorage.getItem("credit-calc") || "null");
+    if(d && Array.isArray(d.courses)){
+      courses = d.courses; goal = d.goal || 128;
+      if(Array.isArray(d.cats) && d.cats.length) CATS = d.cats;
+      if(d.catGoals && typeof d.catGoals==="object") catGoals = d.catGoals;
+      Object.keys(catGoals).forEach(k=>{ if(!CATS.includes(k)) delete catGoals[k]; });
+      courses.forEach(c=>{ if(!CATS.includes(c.cat)) CATS.push(c.cat); if(!STATUS.includes(c.status)) c.status = "已通過"; if(!Array.isArray(c.slots)) c.slots = []; });  // 舊資料沒有狀態時視為已通過  // 確保每門課的類別都存在
+    }
+  }catch(e){}
+  $("goal").value = goal;
+}
+function save(){
+  try{ localStorage.setItem("credit-calc", JSON.stringify({courses, goal, cats:CATS, catGoals})); }catch(e){}
+}
+
+/* 四捨五入到小數 1 位，避免浮點數誤差 */
+const r1 = n => Math.round(n*10)/10;
+const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function say(text, type){ const m=$("msg"); m.textContent=text; m.className=type||""; }
+
+/* ===== 新增課程（含輸入檢查） ===== */
+function addCourse(){
+  const name = $("name").value.trim();
+  const raw = $("cr").value.trim();
+  const credits = Number(raw);
+  const cat = $("cat").value;
+  const status = $("status").value, term = $("term").value;
+  const yearRaw = $("year").value.trim(), year = Number(yearRaw);
+
+  if(!name) return say("請輸入課程名稱。","err");
+  if(raw==="" || isNaN(credits)) return say("請輸入有效的學分數（數字）。","err");
+  if(credits<0) return say("學分數不能是負數（0 學分的課程可填 0）。","err");
+  if(credits>10) return say("單一課程學分數不能超過 10。","err");
+  if(Math.round(credits*2)!==credits*2) return say("學分數請以 0.5 為單位（例如 2、2.5、3）。","err");
+  if(yearRaw=="" || !Number.isInteger(year)) return say("請輸入學年度（整數，例如 115）。","err");
+  if(year<1 || year>200) return say("學年度請輸入 1 到 200 之間的民國年。","err");
+  if(courses.some(c => c.name.toLowerCase()===name.toLowerCase()))
+    return say("「"+name+"」已經在清單中，請勿重複加入。","err");
+
+  if($("ts").value || $("te").value) return say("你有尚未加入的時間，請先按「加入時段」，或清空時間欄位。","err");
+  // 最後再檢查一次：加入時段後如果又改了學年度或學期，也要能抓到衝堂
+  for(const p of pending){ const ce = conflictError(p.d, p.s, p.e, year, term, null); if(ce) return say(ce,"err"); }
+  courses.push({id:Date.now()+Math.random(), cat, name, credits, status, year, term, slots:pending.slice()});
+  pending = []; renderPending();
+  save(); render();
+  $("name").value=""; $("cr").value=""; $("name").focus();
+  say("已加入「"+name+"」"+credits+" 學分。","ok");
+}
+
+function removeCourse(id){
+  courses = courses.filter(c => c.id!==id);
+  save(); render(); say("已刪除課程。","ok");
+}
+
+/* ===== 類別管理 ===== */
+const colorOf = i => COLORS[(i<0 ? COLORS.length-1 : i) % COLORS.length];
+
+function renderCatUI(){
+  const sel = $("cat"), cur = sel.value;
+  sel.innerHTML = CATS.map(k=>`<option value="${esc(k)}">${esc(k)}</option>`).join("");
+  if(CATS.includes(cur)) sel.value = cur;
+  $("catlist").innerHTML = CATS.map((k,i)=>{
+    const n = courses.filter(c=>c.cat===k).length;
+    return `<div class="catrow"><span class="dot" style="background:${colorOf(i)}"></span>
+      <input type="text" maxlength="10" value="${esc(k)}" data-i="${i}" aria-label="類別名稱">
+      <span class="n">${n} 門</span>
+      <button type="button" class="del" data-del="${i}">刪除</button></div>`;
+  }).join("");
+}
+
+// 某類別、某狀態的學分合計
+const catSum = (k,s) => r1(courses.filter(c=>c.cat===k && c.status===s).reduce((a,c)=>a+c.credits,0));
+
+// 各類別已通過學分：每個類別一列，門檻欄位直接放在該類別旁
+// 有門檻：進度條以門檻為 100%（實心＝已通過，斜線＝預計加選）；沒門檻：顯示佔全部已通過學分的比例
+function renderCatRows(total){
+  const D = r1(total + sumOf("修課中") + sumOf("預計加選"));   // 沒設門檻時，進度條以全部課程（含修課中、預計加選）為 100%
+  $("cats").innerHTML = CATS.map((k,i)=>{
+    const got = catSum(k,"已通過"), ing = catSum(k,"修課中"), plan = catSum(k,"預計加選"), g = catGoals[k], col = colorOf(i);
+    let p, pi, pp, txt;   // 進度條三段的寬度：已通過 → 修課中 → 預計加選
+    if(g){
+      p = Math.min(100, got/g*100); pi = Math.min(100-p, ing/g*100); pp = Math.min(100-p-pi, plan/g*100);
+      const diff = r1(g-got);
+      txt = "已通過 "+got+" / "+g+" 學分，"+(diff>0 ? "還差 "+diff+" 學分" : "已達標");
+    }else{
+      p = D>0 ? got/D*100 : 0; pi = D>0 ? ing/D*100 : 0; pp = D>0 ? plan/D*100 : 0;
+      txt = "已通過 "+got+" 學分";
+    }
+    if(ing>0) txt += "；修課中 "+ing+" 學分"+(g ? "（斜線）" : "");
+    if(plan>0) txt += "；預計加選 "+plan+" 學分"+(g ? "（空心框）" : "");
+    return `<li class="crow" style="--c:${col}"><div class="gh"><b>${esc(k)}</b><label class="gl">門檻 <input class="gin" type="number" inputmode="decimal" min="0.5" max="400" step="0.5" value="${g||""}" placeholder="未設定" data-gk="${esc(k)}" aria-label="${esc(k)}類別門檻學分"> 學分</label></div>
+      <div class="bar" aria-hidden="true"><i style="width:${p}%"></i><i class="ing" style="width:${pi}%"></i>${pp>0 ? `<i class="plan" style="width:${pp}%"></i>` : ""}</div>
+      <p class="gtxt">${txt}</p></li>`;
+  }).join("");
+  const sum = r1(CATS.filter(k=>catGoals[k]).reduce((a,k)=>a+catGoals[k],0));
+  $("goalwarn").textContent = (goal>0 && sum>goal) ? "類別門檻合計 "+sum+" 學分，超過畢業學分門檻 "+goal+"。" : "";
+}
+
+function addCat(){
+  const v = $("newcat").value.trim();
+  if(!v) return say("請輸入類別名稱。","err");
+  if(CATS.includes(v)) return say("已經有「"+v+"」這個類別。","err");
+  if(CATS.length>=8) return say("類別最多 8 個。","err");
+  CATS.push(v); save(); $("newcat").value=""; render(); $("cat").value=v;
+  say("已新增類別「"+v+"」。","ok");
+}
+
+/* ===== 修課狀態與學期 ===== */
+// 指定狀態的學分合計
+const sumOf = s => r1(courses.filter(c=>c.status===s).reduce((a,c)=>a+c.credits,0));
+const termLabel = c => c.year ? c.year+" 學年度"+c.term : "未指定學期";
+const stColor = s => s==="已通過" ? "var(--ok)" : s==="修課中" ? "var(--accent)" : "var(--muted)";
+const statusSelect = c => `<select class="st" data-sid="${c.id}" style="color:${stColor(c.status)}" aria-label="修課狀態">`
+  + STATUS.map(s=>`<option${s===c.status?" selected":""}>${s}</option>`).join("") + "</select>";
+
+function renderStatusLine(){
+  const p = sumOf("修課中"), q = sumOf("預計加選");
+  const np = courses.filter(c=>c.status==="修課中").length, nq = courses.filter(c=>c.status==="預計加選").length;
+  $("statusLine").textContent = "修課中 "+p+" 學分（"+np+" 門）、預計加選 "+q+" 學分（"+nq+" 門）；若全部完成，共 "+r1(sumOf("已通過")+p+q)+" 學分。";
+}
+
+// 依學期分組（由新到舊），每組顯示三種狀態的學分小計與課程
+function renderTerms(){
+  const box = $("termbox");
+  if(!courses.length){ box.innerHTML = '<p class="empty">加入課程後，這裡會依學期整理。</p>'; return; }
+  const wasEmpty = !box.querySelector("details");   // 第一次畫出時只展開最新的學期
+  const known = new Set([...box.querySelectorAll("details")].map(d=>d.dataset.k));
+  const openSet = new Set([...box.querySelectorAll("details[open]")].map(d=>d.dataset.k));  // 記住展開狀態
+  const groups = {};
+  courses.forEach(c=>{
+    const k = termLabel(c);
+    (groups[k] = groups[k] || {year:c.year||0, t:TERMS.indexOf(c.term), items:[]}).items.push(c);
+  });
+  const arr = Object.entries(groups).sort((a,b)=> b[1].year-a[1].year || b[1].t-a[1].t);
+  box.innerHTML = arr.map(([label,g],idx)=>{
+    const sub = STATUS.map(s=>s+" "+r1(g.items.filter(c=>c.status===s).reduce((a,c)=>a+c.credits,0))+" 學分").join("、");
+    const lis = g.items.map(c=>`<li>${statusSelect(c)}<span class="nm">${esc(c.name)}<span style="color:var(--muted)">（${esc(c.cat)}）</span>${slotText(c)}</span><b>${c.credits}</b><button type="button" data-edit="${c.id}">${editingId===c.id ? "完成" : "編輯時間"}</button><button class="del" data-id="${c.id}" type="button">刪除</button></li>${editingId===c.id ? editor(c) : ""}`).join("");
+    const isOpen = wasEmpty ? idx===0 : (!known.has(label) || openSet.has(label));   // 新出現的學期預設展開
+    return `<details class="term" data-k="${esc(label)}"${isOpen?" open":""}><summary><span class="tl">${esc(label)}</span><span class="sub">${g.items.length} 門｜${sub}</span></summary><ul>${lis}</ul>${timetable(g.items)}</details>`;
+  }).join("");
+}
+
+/* ===== 課堂時間與週課表 ===== */
+const DAYS = ["一","二","三","四","五","六","日"];
+const ROW = 52;          // 課表每小時的高度（px）
+let pending = [];      // 尚未存進課程的時段：{d:星期(0=週一), s:"HH:MM", e:"HH:MM"}
+let editingId = null;   // 目前正在編輯課堂時間的課程
+const WD_OPTS = DAYS.map((n,i)=>`<option value="${i}">週${n}</option>`).join("");
+const toMin = t => Number(t.slice(0,2))*60 + Number(t.slice(3,5));
+const fmt = m => String(Math.floor(m/60)).padStart(2,"0") + ":" + String(m%60).padStart(2,"0");
+const slotText = c => (c.slots && c.slots.length)
+  ? `<small class="tm">${c.slots.map(p=>"週"+DAYS[p.d]+" "+p.s+"–"+p.e).join("、")}</small>` : `<small class="tm">未設定課堂時間</small>`;
+
+function renderPending(){
+  $("pending").innerHTML = pending.map((p,i)=>
+    `<span class="chip">週${DAYS[p.d]} ${p.s}–${p.e}<button type="button" data-rm="${i}" aria-label="移除此時段">✕</button></span>`).join("");
+}
+
+// 檢查一個新時段；有問題回傳錯誤訊息，沒問題回傳 null
+function slotError(list, d, s, e){
+  if(!s || !e) return "請選擇開始與結束時間。";
+  if(toMin(e) <= toMin(s)) return "結束時間必須晚於開始時間。";
+  if(list.some(p => p.d===d && toMin(s)<toMin(p.e) && toMin(p.s)<toMin(e))) return "這個時段與已加入的時段重疊。";
+  return null;
+}
+
+// 衝堂檢查：同一學年度、同一學期的所有課程（不分修課狀態）都要比對；skipId 是要略過的課程（編輯自己時）
+// 有衝堂回傳提醒訊息，沒有回傳 null
+function conflictError(d, s, e, year, term, skipId){
+  for(const c of courses){
+    if(c.id===skipId || c.year!==year || c.term!==term) continue;
+    for(const p of (c.slots||[])){
+      if(p.d===d && toMin(s)<toMin(p.e) && toMin(p.s)<toMin(e))
+        return "衝堂：週"+DAYS[d]+" "+s+"–"+e+" 與「"+c.name+"」（"+year+" 學年度"+term+"週"+DAYS[p.d]+" "+p.s+"–"+p.e+"）時間重疊，請更改這個時段。";
+    }
+  }
+  return null;
+}
+
+// 學期修課紀錄中，單一課程的課堂時間編輯區
+const editor = c => `<li class="ed"><div class="slotrow">
+  <select class="ewd" aria-label="星期">${WD_OPTS}</select>
+  <input class="ets" type="time" aria-label="開始時間"><input class="ete" type="time" aria-label="結束時間">
+  <button type="button" data-addslot="${c.id}">加入時段</button></div>
+  <div class="chips">${c.slots.map((p,i)=>`<span class="chip">週${DAYS[p.d]} ${p.s}–${p.e}<button type="button" data-rmslot="${c.id}" data-i="${i}" aria-label="移除此時段">✕</button></span>`).join("")}</div>
+  ${c.slots.length ? "" : '<p class="ttnote">目前沒有課堂時間，可在這裡補上。</p>'}</li>`;
+
+function addSlot(){
+  const d = Number($("wd").value), s = $("ts").value, e = $("te").value;
+  const err = slotError(pending, d, s, e) || conflictError(d, s, e, Number($("year").value), $("term").value, null);
+  if(err) return say(err,"err");
+  pending.push({d, s, e});
+  pending.sort((a,b) => a.d-b.d || toMin(a.s)-toMin(b.s));
+  $("ts").value = ""; $("te").value = ""; renderPending();
+  say("已加入時段，記得按「加入課程」才會存進課程。","ok");
+}
+
+// 週課表：不分修課狀態，該學期所有有設定時間的課都會畫出來
+function timetable(items){
+  const list = [];
+  items.forEach(c => (c.slots||[]).forEach(p => list.push({c, d:p.d, s:toMin(p.s), e:toMin(p.e)})));
+  if(!list.length) return '<p class="ttnote">這個學期還沒有設定課堂時間，新增課程時填寫「課堂時間」即可顯示課表。</p>';
+  const maxD = Math.max(4, ...list.map(x=>x.d));        // 預設顯示週一到週五，有週末的課才延伸
+  const days = Array.from({length:maxD+1}, (_,i)=>i);
+  const h0 = Math.floor(Math.min(...list.map(x=>x.s))/60), h1 = Math.ceil(Math.max(...list.map(x=>x.e))/60);
+  let conflict = false;
+  const cols = days.map(d=>{
+    const arr = list.filter(x=>x.d===d).sort((a,b)=>a.s-b.s), ends = [];
+    arr.forEach(x=>{ let l = ends.findIndex(t=>t<=x.s); if(l<0){ l = ends.length; ends.push(0); } ends[l] = x.e; x.lane = l; });
+    const n = Math.max(1, ends.length); if(ends.length>1) conflict = true;   // 有多條軌道＝衝堂
+    const blocks = arr.map(x=>`<div class="blk${arr.some(y=>y!==x && x.s<y.e && y.s<x.e) ? " clash" : ""}" title="${esc(x.c.name)}" style="--c:${colorOf(CATS.indexOf(x.c.cat))};top:${(x.s-h0*60)/60*ROW}px;height:${Math.max(18,(x.e-x.s)/60*ROW-2)}px;left:${x.lane/n*100}%;width:${100/n}%"><b>${esc(x.c.name)}</b><span>${fmt(x.s)}–${fmt(x.e)}</span></div>`).join("");
+    return `<div class="tcol" style="height:${(h1-h0)*ROW}px;background-size:100% ${ROW}px">${blocks}</div>`;
+  }).join("");
+  let hours = "";
+  for(let h=h0; h<h1; h++) hours += `<span style="top:${(h-h0)*ROW}px">${String(h).padStart(2,"0")}:00</span>`;
+  return `<div class="tt" style="--n:${days.length}"><h4 class="tth">週課表（不分修課狀態）</h4>
+    <div class="tthead"><span></span>${days.map(d=>`<b>週${DAYS[d]}</b>`).join("")}</div>
+    <div class="ttbody"><div class="thour" style="height:${(h1-h0)*ROW}px">${hours}</div>${cols}</div>
+    ${conflict ? '<p class="ttnote warn">這個學期有時間重疊（衝堂）的課程，已並排顯示（紅框）。請用課程旁的「編輯時間」更改其中一門的時段。</p>' : ''}</div>`;
+}
+
+/* ===== 更新畫面 ===== */
+function render(){
+  renderCatUI();
+  const total = sumOf("已通過");   // 已修學分只計「已通過」
+  $("total").textContent = total;
+  $("count").textContent = courses.filter(c=>c.status==="已通過").length;
+  renderStatusLine(); renderTerms();
+
+  // 畢業進度
+  const pct = goal>0 ? Math.min(100, total/goal*100) : 0;
+  $("fill").style.width = pct+"%";
+  // 預計加選的學分接在已通過之後，用斜線顯示
+  const planPct = goal>0 ? Math.min(100-pct, sumOf("預計加選")/goal*100) : 0;
+  $("planfill").style.width = planPct+"%";
+  $("planfill").style.display = planPct>0 ? "" : "none";   // 空心框寬度為 0 時不要畫出來
+  const diff = r1(goal-total);
+  if(goal<=0) $("remain").textContent = "請輸入大於 0 的畢業學分門檻。"; else
+  $("remain").textContent = diff>0 ? "距離畢業門檻還差 "+diff+" 學分（"+Math.round(pct)+"%）"
+                                   : "已達畢業學分門檻，超出 "+r1(-diff)+" 學分。";
+
+  // 各類別統計
+  if(goal>0 && sumOf("預計加選")>0) $("remain").textContent += " 另有預計加選 "+sumOf("預計加選")+" 學分（空心框）。";
+  renderCatRows(total);
+
+  
+}
+
+/* ===== 事件綁定 ===== */
+$("add").addEventListener("click", addCourse);
+["name","cr"].forEach(id => $(id).addEventListener("keydown", e => { if(e.key==="Enter") addCourse(); }));
+$("termbox").addEventListener("click", e => {
+  const b = e.target.closest(".del");
+  if(b) removeCourse(Number(b.dataset.id));
+});
+$("clear").addEventListener("click", () => {
+  if(!courses.length) return say("清單已經是空的。","err");
+  // 不能用 confirm()，所以第一次按先提示，再按一次才清除
+  const btn = $("clear");
+  if(btn.dataset.armed){
+    courses=[]; save(); render(); delete btn.dataset.armed; btn.textContent="全部清除"; say("已清除所有課程。","ok");
+  }else{
+    btn.dataset.armed="1"; btn.textContent="再按一次確認";
+    say("再按一次「再按一次確認」就會清除全部課程。","err");
+    setTimeout(()=>{ delete btn.dataset.armed; btn.textContent="全部清除"; },4000);
+  }
+});
+$("goal").addEventListener("input", e => {
+  const v = Number(e.target.value);
+  if(Math.round(v*2)!==v*2){ say("畢業學分門檻請以 0.5 為單位（例如 128 或 128.5）。","err"); return; }
+  say("","");
+  goal = v>0 ? Math.min(v,400) : 0;
+  save(); render();
+});
+
+/* 類別改名：輸入完成後（按 Enter 或離開欄位）套用，並同步更新所有課程 */
+$("catlist").addEventListener("change", e => {
+  const inp = e.target.closest("input[data-i]"); if(!inp) return;
+  const i = Number(inp.dataset.i), nv = inp.value.trim(), old = CATS[i];
+  if(!nv){ renderCatUI(); return say("類別名稱不能空白。","err"); }
+  if(CATS.some((k,j)=>j!==i && k===nv)){ renderCatUI(); return say("已經有「"+nv+"」這個類別。","err"); }
+  courses.forEach(c=>{ if(c.cat===old) c.cat = nv; });
+  if(catGoals[old]!==undefined){ catGoals[nv] = catGoals[old]; delete catGoals[old]; }   // 門檻跟著類別改名
+  CATS[i] = nv; save(); render();
+  say("已將「"+old+"」改名為「"+nv+"」。","ok");
+});
+/* 類別刪除：仍有課程使用的類別不能刪，避免課程學分憑空消失 */
+$("catlist").addEventListener("click", e => {
+  const b = e.target.closest("[data-del]"); if(!b) return;
+  const i = Number(b.dataset.del), k = CATS[i];
+  const n = courses.filter(c=>c.cat===k).length;
+  if(CATS.length<=1) return say("至少要保留一個類別。","err");
+  if(n>0) return say("「"+k+"」還有 "+n+" 門課程，請先刪除這些課程。","err");
+  delete catGoals[k]; CATS.splice(i,1); save(); render();
+  say("已刪除類別「"+k+"」。","ok");
+});
+$("addcat").addEventListener("click", addCat);
+$("newcat").addEventListener("keydown", e => { if(e.key==="Enter") addCat(); });
+
+/* 離開門檻欄位時，若內容不合規定（非 0.5 倍數），還原成上一個有效的門檻 */
+$("goal").addEventListener("change", e => {
+  const v = Number(e.target.value);
+  if(Math.round(v*2)!==v*2 || e.target.value==="") e.target.value = goal;
+});
+
+/* 在課程清單直接修改修課狀態（例如：修課中 → 已通過） */
+$("termbox").addEventListener("change", e => {
+  const s = e.target.closest("select[data-sid]"); if(!s) return;
+  const c = courses.find(x => x.id===Number(s.dataset.sid)); if(!c) return;
+  c.status = s.value; save(); render();
+  say("已將「"+c.name+"」改為「"+s.value+"」。","ok");
+});
+
+/* 全部展開／全部收合 */
+$("expAll").addEventListener("click", () => document.querySelectorAll("#termbox details").forEach(d => d.open = true));
+$("colAll").addEventListener("click", () => document.querySelectorAll("#termbox details").forEach(d => d.open = false));
+
+$("addslot").addEventListener("click", addSlot);
+$("pending").addEventListener("click", e => {
+  const b = e.target.closest("[data-rm]"); if(!b) return;
+  pending.splice(Number(b.dataset.rm), 1); renderPending();
+});
+
+/* 在學期修課紀錄修改單一課程的課堂時間：開關編輯區、加入時段、移除時段 */
+$("termbox").addEventListener("click", e => {
+  const eb = e.target.closest("[data-edit]");
+  if(eb){ const id = Number(eb.dataset.edit); editingId = (editingId===id) ? null : id; render(); return; }
+  const ab = e.target.closest("[data-addslot]");
+  if(ab){
+    const c = courses.find(x => x.id===Number(ab.dataset.addslot)); if(!c) return;
+    const box = ab.closest(".ed");
+    const d = Number(box.querySelector(".ewd").value), s = box.querySelector(".ets").value, t = box.querySelector(".ete").value;
+    const err = slotError(c.slots, d, s, t) || conflictError(d, s, t, c.year, c.term, c.id);
+    if(err) return say(err,"err");
+    c.slots.push({d, s, e:t});
+    c.slots.sort((a,b) => a.d-b.d || toMin(a.s)-toMin(b.s));
+    save(); render(); say("已為「"+c.name+"」加入時段。","ok"); return;
+  }
+  const rb = e.target.closest("[data-rmslot]");
+  if(rb){
+    const c = courses.find(x => x.id===Number(rb.dataset.rmslot)); if(!c) return;
+    c.slots.splice(Number(rb.dataset.i), 1);
+    save(); render(); say("已移除「"+c.name+"」的一個時段。","ok");
+  }
+});
+
+/* 類別門檻：直接在各類別旁填入學分；清空即取消門檻 */
+$("cats").addEventListener("change", e => {
+  const inp = e.target.closest("input[data-gk]"); if(!inp) return;
+  const k = inp.dataset.gk, raw = inp.value.trim(), v = Number(raw);
+  if(raw===""){ delete catGoals[k]; save(); render(); return say("已取消「"+k+"」的門檻。","ok"); }
+  if(isNaN(v) || v<=0 || v>400 || Math.round(v*2)!==v*2){ render(); return say("類別門檻請輸入 0.5 到 400、以 0.5 為單位的學分數。","err"); }
+  catGoals[k] = v; save(); render(); say("已將「"+k+"」門檻設為 "+v+" 學分。","ok");
+});
+
+load(); render();
+</script>
+</body>
+</html>
